@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import argparse
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import joblib
 import numpy as np
 import pandas as pd
+import sklearn
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, classification_report, f1_score
 from sklearn.model_selection import train_test_split
@@ -91,10 +93,32 @@ def train_model(
     model.fit(x_train, y_train)
     predictions = model.predict(x_test)
 
+    training_counts = y_train.value_counts().sort_index().to_dict()
     artifact = {
         "model": model,
         "features": feature_columns,
         "label_column": label_column,
+        "metadata": {
+            "artifact_version": 1,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "feature_columns": feature_columns,
+            "classes": sorted(labels.unique().tolist()),
+            "training_rows": int(len(y_train)),
+            "test_rows": int(len(y_test)),
+            "training_class_counts": training_counts,
+            "test_size": test_size,
+            "random_state": random_state,
+            "versions": {
+                "joblib": joblib.__version__,
+                "numpy": np.__version__,
+                "pandas": pd.__version__,
+                "scikit_learn": sklearn.__version__,
+            },
+            "holdout_metrics": {
+                "accuracy": float(accuracy_score(y_test, predictions)),
+                "macro_f1": float(f1_score(y_test, predictions, average="macro")),
+            },
+        },
     }
     metrics = {
         "accuracy": float(accuracy_score(y_test, predictions)),
@@ -129,6 +153,41 @@ def predict_frame(artifact: dict[str, Any], frame: pd.DataFrame) -> pd.DataFrame
     )
 
 
+def evaluate_frame(
+    artifact: dict[str, Any],
+    frame: pd.DataFrame,
+    label_column: str | None = None,
+) -> dict[str, Any]:
+    """Evaluate a trusted artifact against a separate labeled holdout dataset."""
+    target_column = label_column or artifact["label_column"]
+    if target_column not in frame.columns:
+        raise ValueError(f"Label column {target_column!r} was not found")
+    if frame[target_column].isna().any():
+        raise ValueError(f"Label column {target_column!r} contains missing values")
+
+    labels = frame[target_column].astype(str).str.strip()
+    if labels.eq("").any():
+        raise ValueError(f"Label column {target_column!r} contains empty values")
+
+    predictions = predict_frame(
+        artifact,
+        frame.drop(columns=[target_column]),
+    )
+    predicted_labels = predictions["prediction"].astype(str)
+    return {
+        "accuracy": float(accuracy_score(labels, predicted_labels)),
+        "macro_f1": float(f1_score(labels, predicted_labels, average="macro")),
+        "classification_report": classification_report(
+            labels,
+            predicted_labels,
+            output_dict=True,
+            zero_division=0,
+        ),
+        "test_rows": int(len(labels)),
+        "label_class_counts": labels.value_counts().sort_index().to_dict(),
+    }
+
+
 def _train(args: argparse.Namespace) -> None:
     frame = pd.read_csv(args.input)
     artifact, metrics = train_model(
@@ -160,6 +219,17 @@ def _predict(args: argparse.Namespace) -> None:
     )
 
 
+def _evaluate(args: argparse.Namespace) -> None:
+    artifact = joblib.load(args.model)
+    frame = pd.read_csv(args.input)
+    metrics = evaluate_frame(
+        artifact,
+        frame,
+        label_column=args.label_column,
+    )
+    print(json.dumps(metrics, indent=2))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="threat-detector",
@@ -188,6 +258,27 @@ def build_parser() -> argparse.ArgumentParser:
     )
     predict_parser.add_argument("--output", required=True, help="Prediction CSV path")
     predict_parser.set_defaults(handler=_predict)
+
+    evaluate_parser = commands.add_parser(
+        "evaluate",
+        help="Evaluate a saved model on a separate labeled dataset",
+    )
+    evaluate_parser.add_argument(
+        "--input",
+        required=True,
+        help="Separate labeled holdout CSV",
+    )
+    evaluate_parser.add_argument(
+        "--model",
+        default="artifacts/threat-detector.joblib",
+        help="Saved model path",
+    )
+    evaluate_parser.add_argument(
+        "--label-column",
+        default=None,
+        help="Name of the holdout target column (defaults to the training label)",
+    )
+    evaluate_parser.set_defaults(handler=_evaluate)
     return parser
 
 

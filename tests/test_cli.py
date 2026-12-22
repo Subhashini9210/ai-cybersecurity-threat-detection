@@ -1,8 +1,9 @@
 import numpy as np
 import pandas as pd
 import pytest
+import joblib
 
-from threat_detector.cli import main, predict_frame, train_model
+from threat_detector.cli import evaluate_frame, main, predict_frame, train_model
 
 
 @pytest.fixture
@@ -87,3 +88,45 @@ def test_cli_trains_saves_and_predicts(tmp_path, labeled_flows, capsys):
     results = pd.read_csv(output_file)
     assert results["is_suspicious"].tolist() == [False, True]
     assert '"suspicious_rows": 1' in capsys.readouterr().out
+
+
+def test_training_artifact_contains_reproducible_metadata(labeled_flows):
+    artifact, metrics = train_model(labeled_flows)
+
+    metadata = artifact["metadata"]
+    assert metadata["artifact_version"] == 1
+    assert metadata["feature_columns"] == ["duration", "bytes_per_second"]
+    assert metadata["training_rows"] + metadata["test_rows"] == len(labeled_flows)
+    assert metadata["holdout_metrics"]["accuracy"] == metrics["accuracy"]
+    assert metadata["holdout_metrics"]["macro_f1"] == metrics["macro_f1"]
+
+
+def test_separate_holdout_evaluation(labeled_flows):
+    artifact, _ = train_model(labeled_flows)
+    holdout = labeled_flows.iloc[[0, -1]]
+
+    metrics = evaluate_frame(artifact, holdout)
+
+    assert metrics["test_rows"] == 2
+    assert metrics["accuracy"] == 1.0
+    assert metrics["macro_f1"] == 1.0
+
+
+def test_cli_evaluates_saved_model(tmp_path, labeled_flows, capsys):
+    model_file = tmp_path / "model.joblib"
+    holdout_file = tmp_path / "holdout.csv"
+    labeled_flows.iloc[[0, -1]].to_csv(holdout_file, index=False)
+
+    artifact, _ = train_model(labeled_flows)
+    joblib.dump(artifact, model_file)
+
+    assert main(
+        [
+            "evaluate",
+            "--input",
+            str(holdout_file),
+            "--model",
+            str(model_file),
+        ]
+    ) == 0
+    assert '"test_rows": 2' in capsys.readouterr().out

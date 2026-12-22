@@ -35,6 +35,10 @@ The command reports holdout accuracy, macro F1, and per-class metrics. The
 holdout split is stratified and reproducible. Every class needs at least two
 rows. A model file is written to the specified path.
 
+The saved artifact includes metadata for its feature schema, classes, training
+size, holdout size, and validation metrics. This information helps prevent an
+incompatible or unreproducible model from being used accidentally.
+
 ## Classify
 
 The prediction CSV must contain the same numeric feature columns used for
@@ -52,6 +56,21 @@ The output contains the predicted label, the model's maximum class probability
 (`confidence`), and `is_suspicious`. Labels named `BENIGN`, `NORMAL`, or `0`
 (case-insensitive) are treated as benign; other labels are flagged. Review the
 label convention of your dataset before using this field.
+
+## Evaluate on a separate holdout
+
+For a stronger test than the random holdout created during training, evaluate
+the saved model on data from a separate time period or network segment:
+
+```bash
+threat-detector evaluate \
+  --input heldout-flows.csv \
+  --model artifacts/threat-detector.joblib
+```
+
+The held-out CSV must contain the training label column and all required numeric
+features. The command reports accuracy, macro F1, per-class metrics, row count,
+and class counts. It does not create or modify a model.
 
 ## Data format and safe use
 
