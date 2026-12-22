@@ -4,5 +4,6 @@ __pycache__/
 *.py[cod]
 *.joblib
 *.csv
+*.egg-info/
 !data/raw/network_traffic.csv
 !tests/fixtures/*.csv
