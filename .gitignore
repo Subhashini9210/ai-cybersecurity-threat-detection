@@ -1,25 +1,8 @@
-# Python virtual environments
 .venv/
-venv/
-env/
-
-# Python cache and build output
 __pycache__/
-*.py[cod]
 .pytest_cache/
-.mypy_cache/
-*.egg-info/
-build/
-dist/
-
-# Project artifacts
-data/raw/*
-data/processed/*
-models/*
-plots/*
-pdf_text.txt
+*.py[cod]
+*.joblib
+*.csv
 !data/raw/network_traffic.csv
-!data/raw/.gitkeep
-!data/processed/.gitkeep
-!models/.gitkeep
-!plots/.gitkeep
+!tests/fixtures/*.csv

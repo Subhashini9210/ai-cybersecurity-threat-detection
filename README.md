@@ -1,60 +1,98 @@
 # AI-Based Cybersecurity Threat Detection
 
-An academic machine-learning prototype that analyses labelled network-traffic CSV records and compares a Decision Tree with a Random Forest. The system identifies benign and suspicious activity and reports accuracy, precision, recall, F1-score, and a confusion matrix.
+A small, defensive machine-learning project that trains a classifier on labeled
+network-flow records and scores new records from CSV. It does not capture traffic,
+scan hosts, or take automated action on a network.
 
-This prototype supports investigation and prioritisation; it does not block traffic or provide guaranteed real-time production protection.
+## Requirements
 
-## Features
+- Python 3.10+
+- Labeled flow data with at least two classes and numeric feature columns
 
-- CSV upload in a Streamlit interface
-- Built-in demo dataset
-- Automatic numeric and categorical feature preparation
-- Decision Tree and Random Forest comparison
-- Confusion matrices and classification metrics
-- Optional saving of the best model
-- Command-line training script
+Install the package and test dependencies:
 
-## Setup
-
-Create and activate a virtual environment:
-
-```powershell
+```bash
 python -m venv .venv
-.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+source .venv/bin/activate
+python -m pip install -e ".[test]"
 ```
 
-## Run the web interface
+## Train
 
-```powershell
-streamlit run app.py
+The training CSV must include a `label` column by default. Numeric columns other
+than the label are used as model features; string columns are ignored. Exclude
+identifiers, IP addresses, timestamps, and other fields that could cause data
+leakage before training.
+
+```bash
+threat-detector train \
+  --input flows.csv \
+  --label-column label \
+  --model artifacts/threat-detector.joblib
 ```
 
-Upload a labelled CSV, select the target column, and train the models.
+The command reports holdout accuracy, macro F1, and per-class metrics. The
+holdout split is stratified and reproducible. Every class needs at least two
+rows. A model file is written to the specified path.
 
-A 1,000-row synthetic dataset is included at `data/raw/network_traffic.csv`. It contains numeric and categorical network features plus a `label` column (`Benign` or `Suspicious`).
+The saved artifact includes metadata for its feature schema, classes, training
+size, holdout size, and validation metrics. This information helps prevent an
+incompatible or unreproducible model from being used accidentally.
 
-The CSV must contain:
+## Classify
 
-- one target/label column
-- at least 10 data rows
-- at least two target classes
-- network features in numeric or text columns
+The prediction CSV must contain the same numeric feature columns used for
+training. Extra columns are ignored. Missing, non-numeric, or infinite feature
+values are rejected rather than silently imputed.
 
-For a binary label, the model treats the last value in sorted label order as positive when calculating binary precision and recall.
-
-## Train from the command line
-
-```powershell
-python train.py data/raw/network_traffic.csv label
+```bash
+threat-detector predict \
+  --input new-flows.csv \
+  --model artifacts/threat-detector.joblib \
+  --output predictions.csv
 ```
 
-The model is saved to `models/best_model.joblib` by default.
+The output contains the predicted label, the model's maximum class probability
+(`confidence`), and `is_suspicious`. Labels named `BENIGN`, `NORMAL`, or `0`
+(case-insensitive) are treated as benign; other labels are flagged. Review the
+label convention of your dataset before using this field.
 
-## Run tests
+## Evaluate on a separate holdout
 
-```powershell
-python -m pip install pytest
-python -m pytest tests
+For a stronger test than the random holdout created during training, evaluate
+the saved model on data from a separate time period or network segment:
+
+```bash
+threat-detector evaluate \
+  --input heldout-flows.csv \
+  --model artifacts/threat-detector.joblib
+```
+
+The held-out CSV must contain the training label column and all required numeric
+features. The command reports accuracy, macro F1, per-class metrics, row count,
+and class counts. It does not create or modify a model.
+
+## Data format and safe use
+
+Use authorized, privacy-reviewed flow metadata from a dataset such as a
+carefully prepared CICFlowMeter export. Do not include packet payloads or
+unnecessary personal data. For example:
+
+```csv
+flow_duration,total_fwd_packets,total_backward_packets,label
+0.12,8,7,BENIGN
+4.90,1,0,PORT_SCAN
+```
+
+Predictions are advisory and depend on the quality and representativeness of
+the training data. Validate the model on data from a separate time period or
+network segment before operational use; this baseline is not a substitute for
+monitoring, incident response, or other security controls. Only load model
+artifacts from trusted sources because joblib files can execute code when
+loaded.
+
+## Tests
+
+```bash
+pytest
 ```
