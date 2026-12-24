@@ -118,35 +118,52 @@ def train_and_compare(
         trained_models[name] = pipeline
 
         if len(target.unique()) == 2:
-            average = "binary"
-            pos_label = positive_class
+            precision = precision_score(
+                y_test,
+                predictions,
+                average="binary",
+                pos_label=positive_class,
+                zero_division=0,
+            )
+            recall = recall_score(
+                y_test,
+                predictions,
+                average="binary",
+                pos_label=positive_class,
+                zero_division=0,
+            )
+            f1 = f1_score(
+                y_test,
+                predictions,
+                average="binary",
+                pos_label=positive_class,
+                zero_division=0,
+            )
         else:
-            average = "weighted"
-            pos_label = None
+            precision = precision_score(
+                y_test,
+                predictions,
+                average="weighted",
+                zero_division=0,
+            )
+            recall = recall_score(
+                y_test,
+                predictions,
+                average="weighted",
+                zero_division=0,
+            )
+            f1 = f1_score(
+                y_test,
+                predictions,
+                average="weighted",
+                zero_division=0,
+            )
 
         results[name] = {
             "accuracy": accuracy_score(y_test, predictions),
-            "precision": precision_score(
-                y_test,
-                predictions,
-                average=average,
-                pos_label=pos_label,
-                zero_division=0,
-            ),
-            "recall": recall_score(
-                y_test,
-                predictions,
-                average=average,
-                pos_label=pos_label,
-                zero_division=0,
-            ),
-            "f1": f1_score(
-                y_test,
-                predictions,
-                average=average,
-                pos_label=pos_label,
-                zero_division=0,
-            ),
+            "precision": precision,
+            "recall": recall,
+            "f1": f1,
             "confusion_matrix": confusion_matrix(
                 y_test,
                 predictions,
